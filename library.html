@@ -1,0 +1,591 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Library Manager — Full (Single File)</title>
+
+<!-- Chart.js -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<style>
+:root{
+  --bg:#f3f7fb; --surface:#ffffff; --muted:#6b7280; --text:#0b2447;
+  --accent:#2563eb; --danger:#ef4444; --success:#10b981;
+}
+*{box-sizing:border-box}
+body{margin:0;font-family:Inter,system-ui,Segoe UI,Roboto,Arial;background:var(--bg);color:var(--text)}
+.app{display:flex;min-height:100vh}
+.sidebar{width:240px;background:linear-gradient(180deg,#0b2447,#08306b);color:#fff;padding:18px;display:flex;flex-direction:column;gap:12px;flex-shrink:0}
+.brand{font-weight:700;font-size:18px}
+.navbtn{background:transparent;border:0;color:rgba(255,255,255,0.95);padding:10px;border-radius:8px;text-align:left;cursor:pointer;width:100%;display:flex;align-items:center;gap:10px}
+.navbtn:hover{background:rgba(255,255,255,0.04)}
+.content{flex:1;padding:18px}
+.header{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;gap:12px}
+.toolbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.btn{background:var(--accent);color:#fff;border:0;padding:8px 12px;border-radius:8px;cursor:pointer}
+.btn.ghost{background:transparent;border:1px solid rgba(0,0,0,0.06);color:var(--text)}
+.btn.warn{background:#f59e0b}
+.btn.danger{background:var(--danger)}
+.card{background:var(--surface);border-radius:12px;padding:14px;box-shadow:0 6px 20px rgba(2,6,23,0.06)}
+.search{padding:8px;border-radius:8px;border:1px solid #e6eef6;width:320px}
+.table-list{margin-top:12px;border-radius:10px;overflow:hidden;border:1px solid #eee;background:white}
+.row-item{display:flex;justify-content:space-between;padding:12px;border-bottom:1px solid #f3f4f6;align-items:center}
+.row-item:last-child{border-bottom:none}
+.cover{width:56px;height:76px;object-fit:cover;border-radius:6px}
+.muted{color:var(--muted)}
+.small{font-size:13px}
+
+/* modal */
+.modal-mask{position:fixed;inset:0;background:rgba(2,6,23,0.5);display:none;align-items:center;justify-content:center;z-index:1200}
+.modal{background:var(--surface);padding:16px;border-radius:12px;width:720px;max-width:96%;box-shadow:0 10px 40px rgba(2,6,23,0.2);transform:translateY(12px);opacity:0;transition:all .18s}
+.modal.show{transform:translateY(0);opacity:1}
+
+/* toast */
+.toast-wrap{position:fixed;right:18px;bottom:18px;display:flex;flex-direction:column;gap:8px;z-index:1400}
+.toast{background:#111827;color:white;padding:10px 14px;border-radius:8px;box-shadow:0 8px 20px rgba(2,6,23,0.3);opacity:0;transform:translateY(10px);transition:all .18s}
+
+/* filters */
+.filter-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px}
+
+/* responsive */
+@media (max-width:900px){
+  .sidebar{display:none}
+  .search{width:100%}
+  .modal{width:96%}
+  .header{flex-direction:column;align-items:flex-start;gap:8px}
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand">📚 Library Full</div>
+    <div class="muted small">LocalStorage demo</div>
+    <hr style="border:none;height:1px;background:rgba(255,255,255,0.06);margin:8px 0">
+    <button class="navbtn" data-tab="books">📘 Sách</button>
+    <button class="navbtn" data-tab="readers">🧑‍🤝‍🧑 Độc giả</button>
+    <button class="navbtn" data-tab="loans">📖 Mượn/Trả</button>
+    <button class="navbtn" data-tab="stats">📊 Thống kê</button>
+    <div style="margin-top:auto;display:flex;flex-direction:column;gap:8px">
+      <button class="btn ghost" id="btn-seed">Seed sample</button>
+      <button class="btn ghost" id="btn-backup">Backup JSON</button>
+      <input id="file-restore" type="file" accept="application/json" style="display:none" />
+      <button class="btn ghost" id="btn-restore">Restore</button>
+      <button class="btn danger" id="btn-reset">Reset</button>
+    </div>
+  </aside>
+
+  <main class="content">
+    <div class="header">
+      <div>
+        <div style="font-size:20px;font-weight:700">Library Manager — Full</div>
+        <div class="muted small">Sidebar · Modal · Filters · Stats · Toast</div>
+      </div>
+      <div class="toolbar">
+        <input id="globalSearch" class="search" placeholder="Tìm sách / tác giả / ISBN..." />
+        <button class="btn" id="btn-add-book">Thêm sách</button>
+        <button class="btn ghost" id="btn-toggle-filters">Bộ lọc</button>
+      </div>
+    </div>
+
+    <!-- Views -->
+    <section id="view-books" class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <h3>Sách</h3>
+        <div class="small muted">Tổng: <span id="books-count">0</span></div>
+      </div>
+
+      <div id="filters" class="card" style="margin-top:12px;display:none">
+        <div class="filter-row">
+          <input id="filter-title" placeholder="Tiêu đề chứa..." style="padding:8px;border-radius:8px;border:1px solid #eee"/>
+          <input id="filter-author" placeholder="Tác giả..." />
+          <input id="filter-category" placeholder="Thể loại..." />
+          <select id="filter-availability"><option value="">Tất cả</option><option value="available">Available</option><option value="loaned">Loaned</option></select>
+          <input id="filter-year-min" placeholder="Năm từ" style="width:110px"/>
+          <input id="filter-year-max" placeholder="Năm đến" style="width:110px"/>
+          <button class="btn" id="btn-apply">Áp dụng</button>
+          <button class="btn ghost" id="btn-clear">Xóa</button>
+        </div>
+      </div>
+
+      <div id="books-list" class="table-list" style="margin-top:12px"></div>
+    </section>
+
+    <section id="view-readers" class="card hidden">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <h3>Độc giả</h3>
+        <button class="btn" id="btn-add-reader">Thêm độc giả</button>
+      </div>
+      <div id="readers-list" class="table-list" style="margin-top:12px"></div>
+    </section>
+
+    <section id="view-loans" class="card hidden">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <h3>Phiếu mượn</h3>
+        <div class="muted small">Quản lý mượn/trả</div>
+      </div>
+      <div class="card" style="margin-top:8px">
+        <div style="display:flex;gap:8px;align-items:center">
+          <select id="loan-reader"></select>
+          <select id="loan-copy"></select>
+          <input id="loan-days" style="width:120px" value="14" />
+          <button class="btn" id="btn-create-loan">Tạo phiếu mượn</button>
+        </div>
+      </div>
+      <div id="loans-list" class="table-list" style="margin-top:12px"></div>
+    </section>
+
+    <section id="view-stats" class="card hidden">
+      <h3>Thống kê</h3>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+        <div class="card">
+          <div class="small muted">Tổng quan</div>
+          <div style="font-size:18px;font-weight:700;margin-top:8px">
+            Tổng sách: <span id="stat-total-books">0</span><br/>
+            Tổng bản sao: <span id="stat-total-copies">0</span><br/>
+            Đang mượn: <span id="stat-loaned">0</span><br/>
+            Độc giả: <span id="stat-readers">0</span>
+          </div>
+        </div>
+        <div class="card"><canvas id="chart-copies" height="200"></canvas></div>
+        <div class="card" style="grid-column:span 2">
+          <h4>Top người mượn</h4>
+          <pre id="top-borrowers" style="white-space:pre-wrap" class="muted small"></pre>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<!-- modal root & toasts -->
+<div id="modal-root" class="modal-mask"></div>
+<div id="toast-wrap" class="toast-wrap"></div>
+
+<script>
+/* =========================
+   Library Full - Single File (Optimized)
+   ========================= */
+
+const STORAGE_KEY = 'LIB_FULL_OPT_V1';
+
+// ---------- state ----------
+let state = loadState();
+
+function loadState(){
+  try{
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if(!raw) {
+      const s = {
+        meta:{nextBookId:1,nextCopyId:1,nextReaderId:1,nextLoanId:1},
+        books:[], copies:[], readers:[], loans:[], settings:{finePerDay:10000}
+      };
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(s));
+      return s;
+    }
+    return JSON.parse(raw);
+  }catch(e){
+    console.error(e); localStorage.removeItem(STORAGE_KEY); return loadState();
+  }
+}
+function saveState(){ localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }
+
+// ---------- helpers ----------
+function el(id){ return document.getElementById(id); }
+function escapeHtml(s){ if(s==null) return ''; return String(s).replace(/[&<>"']/g, m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[m]); }
+function toast(msg, type='info', ms=3000){
+  const wrap = el('toast-wrap'); const t = document.createElement('div'); t.className='toast'; t.textContent = msg;
+  if(type==='success') t.style.background = 'var(--success)'; if(type==='error') t.style.background = 'var(--danger)';
+  wrap.appendChild(t); requestAnimationFrame(()=>{ t.style.opacity=1; t.style.transform='translateY(0)'; });
+  setTimeout(()=>{ t.style.opacity=0; t.style.transform='translateY(10px)'; setTimeout(()=>t.remove(),300); }, ms);
+}
+function fileToDataURL(file){ return new Promise((res,rej)=>{ const r=new FileReader(); r.onload=()=>res(r.result); r.onerror=rej; r.readAsDataURL(file); }); }
+
+// ---------- modal ----------
+function openModalWithNodes(buildFn){
+  const root = el('modal-root'); root.innerHTML = '';
+  root.style.display = 'flex';
+  const container = document.createElement('div'); container.className='modal'; container.id='modal-active';
+  buildFn(container);
+  root.appendChild(container);
+  requestAnimationFrame(()=> container.classList.add('show'));
+  // close on mask click
+  root.onclick = (e)=>{ if(e.target===root){ closeModal(); } };
+  return container;
+}
+function closeModal(){ const root = el('modal-root'); root.style.display='none'; root.innerHTML=''; root.onclick = null; }
+
+// ---------- navigation ----------
+document.querySelectorAll('.navbtn').forEach(b=> b.onclick = (e)=> showView(e.currentTarget.dataset.tab));
+function showView(name){
+  ['books','readers','loans','stats'].forEach(v=>{
+    const node = el('view-'+v);
+    if(!node) return;
+    node.classList.toggle('hidden', v !== name);
+  });
+  if(name==='books') renderBooks();
+  if(name==='readers') renderReaders();
+  if(name==='loans') renderLoans();
+  if(name==='stats') renderStats();
+}
+
+// ---------- seed/backup/restore/reset ----------
+el('btn-seed').onclick = ()=> { if(!confirm('Seed sample data?')) return; seedSample(); toast('Seed created','success'); };
+el('btn-backup').onclick = ()=> {
+  const blob = new Blob([JSON.stringify(state,null,2)], {type:'application/json'});
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'lib_backup.json'; a.click(); URL.revokeObjectURL(a.href); toast('Backup ready','success');
+};
+el('btn-restore').onclick = ()=> el('file-restore').click();
+el('file-restore').onchange = (e)=>{
+  const f = e.target.files[0]; if(!f) return;
+  const r = new FileReader(); r.onload = ()=> {
+    try{
+      const obj = JSON.parse(r.result);
+      if(!confirm('Restore data? This will overwrite current data.')) return;
+      state = obj; saveState(); renderAll(); toast('Restore success','success');
+    }catch(err){ toast('Invalid JSON','error'); }
+  }; r.readAsText(f);
+};
+el('btn-reset').onclick = ()=> { if(!confirm('Reset all data?')) return localStorage.removeItem(STORAGE_KEY), state=loadState(), renderAll(), toast('Reset done','info'); };
+
+// ---------- search / filters ----------
+el('globalSearch').addEventListener('input', ()=> debounce(renderBooks, 200));
+el('btn-toggle-filters').onclick = ()=> { const f = el('filters'); f.style.display = f.style.display === 'none' ? 'block' : 'none'; };
+el('btn-apply').onclick = renderBooks;
+el('btn-clear').onclick = ()=>{
+  ['filter-title','filter-author','filter-category','filter-availability','filter-year-min','filter-year-max'].forEach(id=> el(id).value='');
+  renderBooks();
+};
+
+// ---------- Books CRUD ----------
+el('btn-add-book').onclick = ()=> {
+  openModalWithNodes(async (container)=>{
+    const h = document.createElement('h3'); h.textContent='Thêm sách'; container.appendChild(h);
+    const wrap = document.createElement('div'); wrap.style.display='grid'; wrap.style.gap='8px';
+    const inTitle = document.createElement('input'); inTitle.placeholder='Tiêu đề';
+    const inAuthor = document.createElement('input'); inAuthor.placeholder='Tác giả';
+    const inIsbn = document.createElement('input'); inIsbn.placeholder='ISBN';
+    const inYear = document.createElement('input'); inYear.placeholder='Năm xuất bản';
+    const inCategory = document.createElement('input'); inCategory.placeholder='Thể loại';
+    const inCover = document.createElement('input'); inCover.type='file'; inCover.accept='image/*';
+    const btnRow = document.createElement('div'); btnRow.style.display='flex'; btnRow.style.gap='8px'; btnRow.style.justifyContent='flex-end';
+    const btnCancel = document.createElement('button'); btnCancel.className='btn ghost'; btnCancel.textContent='Hủy';
+    const btnSave = document.createElement('button'); btnSave.className='btn'; btnSave.textContent='Lưu';
+    btnRow.appendChild(btnCancel); btnRow.appendChild(btnSave);
+    [inTitle,inAuthor,inIsbn,inYear,inCategory,inCover,btnRow].forEach(n=> wrap.appendChild(n));
+    container.appendChild(wrap);
+    btnCancel.onclick = closeModal;
+    btnSave.onclick = async ()=>{
+      const title = inTitle.value.trim(); if(!title) return alert('Tiêu đề bắt buộc');
+      const author = inAuthor.value.trim(); const isbn = inIsbn.value.trim(); const year = parseInt(inYear.value) || '';
+      const category = inCategory.value.trim();
+      let cover = '';
+      if(inCover.files && inCover.files[0]) cover = await fileToDataURL(inCover.files[0]);
+      const id = state.meta.nextBookId++;
+      state.books.push({ id, title, author, isbn, year, category, cover });
+      // default copy
+      const cid = state.meta.nextCopyId++;
+      state.copies.push({ id:cid, bookId:id, barcode:'BC'+cid, status:'available' });
+      saveState(); closeModal(); renderBooks(); renderLoanSelectors(); toast('Thêm sách thành công','success');
+    };
+  });
+};
+
+function renderBooks(){
+  const q = el('globalSearch').value.trim().toLowerCase();
+  const ft = el('filter-title').value.trim().toLowerCase();
+  const fa = el('filter-author').value.trim().toLowerCase();
+  const fc = el('filter-category').value.trim();
+  const fAvail = el('filter-availability').value;
+  const yMin = parseInt(el('filter-year-min').value) || null;
+  const yMax = parseInt(el('filter-year-max').value) || null;
+
+  let list = state.books.slice();
+
+  if(q) list = list.filter(b=> (b.title||'').toLowerCase().includes(q) || (b.author||'').toLowerCase().includes(q) || (b.isbn||'').toLowerCase().includes(q));
+  if(ft) list = list.filter(b=> (b.title||'').toLowerCase().includes(ft));
+  if(fa) list = list.filter(b=> (b.author||'').toLowerCase().includes(fa));
+  if(fc) list = list.filter(b=> (b.category||'').toLowerCase() === fc.toLowerCase());
+  if(yMin) list = list.filter(b=> (b.year||0) >= yMin);
+  if(yMax) list = list.filter(b=> (b.year||0) <= yMax);
+
+  if(fAvail){
+    list = list.filter(b=>{
+      const copies = state.copies.filter(c=>c.bookId===b.id);
+      if(fAvail==='available') return copies.some(c=>c.status==='available');
+      if(fAvail==='loaned') return copies.some(c=>c.status==='loaned');
+      return true;
+    });
+  }
+
+  el('books-count').textContent = list.length;
+
+  const html = list.map(b=>{
+    const copies = state.copies.filter(c=>c.bookId===b.id);
+    const copiesStr = copies.map(c=>`${escapeHtml(c.barcode)}(${escapeHtml(c.status)})`).join(', ');
+    return `<div class="row-item">
+      <div style="display:flex;gap:12px;align-items:center">
+        ${b.cover ? `<img class="cover" src="${b.cover}" />` : `<div style="width:56px;height:76px;background:#eef2ff;border-radius:8px"></div>`}
+        <div>
+          <div style="font-weight:700">${escapeHtml(b.title)}</div>
+          <div class="muted small">${escapeHtml(b.author||'')} ${b.year? '— '+escapeHtml(b.year):''}</div>
+          <div class="muted small">Thể loại: ${escapeHtml(b.category||'—')} • Bản sao: ${escapeHtml(copiesStr||'—')}</div>
+        </div>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center">
+        <button class="btn ghost" onclick="openEditBook(${b.id})">Sửa</button>
+        <button class="btn ghost" onclick="openAddCopy(${b.id})">Thêm bản sao</button>
+        <button class="btn danger" onclick="deleteBook(${b.id})">Xóa</button>
+      </div>
+    </div>`;
+  }).join('');
+  el('books-list').innerHTML = html || `<div style="padding:12px" class="muted">Không có sách.</div>`;
+}
+
+// edit book
+function openEditBook(bookId){
+  const b = state.books.find(x=>x.id===bookId); if(!b) return;
+  openModalWithNodes(async (container)=>{
+    const h = document.createElement('h3'); h.textContent='Sửa sách'; container.appendChild(h);
+    const wrap = document.createElement('div'); wrap.style.display='grid'; wrap.style.gap='8px';
+    const inTitle = document.createElement('input'); inTitle.value = b.title;
+    const inAuthor = document.createElement('input'); inAuthor.value = b.author || '';
+    const inIsbn = document.createElement('input'); inIsbn.value = b.isbn || '';
+    const inYear = document.createElement('input'); inYear.value = b.year || '';
+    const inCategory = document.createElement('input'); inCategory.value = b.category || '';
+    const inCover = document.createElement('input'); inCover.type='file'; inCover.accept='image/*';
+    const btnRow = document.createElement('div'); btnRow.style.display='flex'; btnRow.style.gap='8px'; btnRow.style.justifyContent='flex-end';
+    const btnCancel = document.createElement('button'); btnCancel.className='btn ghost'; btnCancel.textContent='Hủy';
+    const btnSave = document.createElement('button'); btnSave.className='btn'; btnSave.textContent='Lưu';
+    btnRow.appendChild(btnCancel); btnRow.appendChild(btnSave);
+    [inTitle,inAuthor,inIsbn,inYear,inCategory,inCover,btnRow].forEach(n=> wrap.appendChild(n));
+    container.appendChild(wrap);
+    btnCancel.onclick = closeModal;
+    btnSave.onclick = async ()=>{
+      b.title = inTitle.value.trim(); if(!b.title) return alert('Tiêu đề bắt buộc');
+      b.author = inAuthor.value.trim(); b.isbn = inIsbn.value.trim(); b.year = parseInt(inYear.value) || '';
+      b.category = inCategory.value.trim();
+      if(inCover.files && inCover.files[0]) b.cover = await fileToDataURL(inCover.files[0]);
+      saveState(); closeModal(); renderBooks(); toast('Sửa sách thành công','success');
+    };
+  });
+}
+
+// add copy
+function openAddCopy(bookId){
+  openModalWithNodes((container)=>{
+    const h = document.createElement('h3'); h.textContent='Thêm bản sao'; container.appendChild(h);
+    const wrap = document.createElement('div'); wrap.style.display='grid'; wrap.style.gap='8px';
+    const inBarcode = document.createElement('input'); inBarcode.placeholder='Barcode (tùy chọn)';
+    const inStatus = document.createElement('select'); inStatus.innerHTML = '<option value="available">available</option><option value="loaned">loaned</option><option value="lost">lost</option>';
+    const btnRow = document.createElement('div'); btnRow.style.display='flex'; btnRow.style.gap='8px'; btnRow.style.justifyContent='flex-end';
+    const btnCancel = document.createElement('button'); btnCancel.className='btn ghost'; btnCancel.textContent='Hủy';
+    const btnSave = document.createElement('button'); btnSave.className='btn'; btnSave.textContent='Lưu';
+    btnRow.appendChild(btnCancel); btnRow.appendChild(btnSave);
+    [inBarcode,inStatus,btnRow].forEach(n=> wrap.appendChild(n)); container.appendChild(wrap);
+    btnCancel.onclick = closeModal;
+    btnSave.onclick = ()=>{
+      const barcode = inBarcode.value.trim() || ('BC'+state.meta.nextCopyId);
+      const status = inStatus.value;
+      const id = state.meta.nextCopyId++;
+      state.copies.push({ id, bookId, barcode, status });
+      saveState(); closeModal(); renderBooks(); renderLoanSelectors(); toast('Thêm bản sao','success');
+    };
+  });
+}
+
+function deleteBook(id){ if(!confirm('Xóa sách?')) return; state.books = state.books.filter(b=>b.id!==id); state.copies = state.copies.filter(c=>c.bookId!==id); state.loans = state.loans.filter(l=> state.copies.some(c=>c.id===l.copyId)); saveState(); renderBooks(); renderLoanSelectors(); toast('Xóa sách','info'); }
+
+// ---------- Readers ----------
+el('btn-add-reader').onclick = ()=> {
+  openModalWithNodes((container)=>{
+    const h = document.createElement('h3'); h.textContent='Thêm độc giả'; container.appendChild(h);
+    const wrap = document.createElement('div'); wrap.style.display='grid'; wrap.style.gap='8px';
+    const inName = document.createElement('input'); inName.placeholder='Tên';
+    const inPhone = document.createElement('input'); inPhone.placeholder='SĐT';
+    const btnRow = document.createElement('div'); btnRow.style.display='flex'; btnRow.style.gap='8px'; btnRow.style.justifyContent='flex-end';
+    const btnCancel = document.createElement('button'); btnCancel.className='btn ghost'; btnCancel.textContent='Hủy';
+    const btnSave = document.createElement('button'); btnSave.className='btn'; btnSave.textContent='Lưu';
+    btnRow.appendChild(btnCancel); btnRow.appendChild(btnSave);
+    [inName,inPhone,btnRow].forEach(n=> wrap.appendChild(n)); container.appendChild(wrap);
+    btnCancel.onclick = closeModal;
+    btnSave.onclick = ()=>{
+      const name = inName.value.trim(); if(!name) return alert('Tên bắt buộc');
+      const phone = inPhone.value.trim();
+      const id = state.meta.nextReaderId++;
+      state.readers.push({ id, name, phone });
+      saveState(); closeModal(); renderReaders(); renderLoanSelectors(); toast('Thêm độc giả','success');
+    };
+  });
+};
+
+function renderReaders(){
+  const html = (state.readers||[]).map(r=>`<div class="row-item"><div><div style="font-weight:700">${escapeHtml(r.name)}</div><div class="muted small">${escapeHtml(r.phone||'')}</div></div><div style="display:flex;gap:8px"><button class="btn ghost" onclick="editReader(${r.id})">Sửa</button><button class="btn danger" onclick="deleteReader(${r.id})">Xóa</button></div></div>`).join('');
+  el('readers-list').innerHTML = html || `<div style="padding:12px" class="muted">Không có độc giả</div>`;
+}
+function editReader(id){
+  const r = state.readers.find(x=>x.id===id); if(!r) return;
+  openModalWithNodes((container)=>{
+    const h = document.createElement('h3'); h.textContent='Sửa độc giả'; container.appendChild(h);
+    const inName = document.createElement('input'); inName.value = r.name;
+    const inPhone = document.createElement('input'); inPhone.value = r.phone || '';
+    const btnRow = document.createElement('div'); btnRow.style.display='flex'; btnRow.style.gap='8px'; btnRow.style.justifyContent='flex-end';
+    const btnCancel = document.createElement('button'); btnCancel.className='btn ghost'; btnCancel.textContent='Hủy';
+    const btnSave = document.createElement('button'); btnSave.className='btn'; btnSave.textContent='Lưu';
+    btnRow.appendChild(btnCancel); btnRow.appendChild(btnSave);
+    container.appendChild(inName); container.appendChild(inPhone); container.appendChild(btnRow);
+    btnCancel.onclick = closeModal;
+    btnSave.onclick = ()=>{
+      r.name = inName.value.trim(); r.phone = inPhone.value.trim(); saveState(); closeModal(); renderReaders(); renderLoanSelectors(); toast('Cập nhật độc giả','success');
+    };
+  });
+}
+function deleteReader(id){ if(!confirm('Xóa độc giả?')) return; state.readers = state.readers.filter(x=>x.id!==id); state.loans = state.loans.filter(l=>l.readerId!==id); saveState(); renderReaders(); renderLoanSelectors(); toast('Xóa độc giả','info'); }
+
+// ---------- Loans ----------
+function renderLoanSelectors(){
+  el('loan-reader').innerHTML = (state.readers||[]).map(r=>`<option value="${r.id}">${escapeHtml(r.name)}</option>`).join('') || '<option>(no readers)</option>';
+  el('loan-copy').innerHTML = (state.copies||[]).filter(c=>c.status==='available').map(c=>`<option value="${c.id}">${escapeHtml(c.barcode)} — ${escapeHtml((state.books.find(b=>b.id===c.bookId)||{}).title||'(n/a)')}</option>`).join('') || '<option>(no available)</option>';
+}
+
+el('btn-create-loan').onclick = ()=>{
+  const copyId = Number(el('loan-copy').value); const readerId = Number(el('loan-reader').value);
+  const days = Number(el('loan-days').value) || 14;
+  if(!copyId || !readerId) return alert('Chọn bản sao & độc giả');
+  const id = state.meta.nextLoanId++;
+  const loanDate = formatDate(new Date()); const due = new Date(); due.setDate(due.getDate()+days);
+  state.loans.push({ id, copyId, readerId, loanDate, dueDate: formatDate(due), returnDate:null, fine:0 });
+  const cp = state.copies.find(c=>c.id===copyId); if(cp) cp.status='loaned';
+  saveState(); renderLoans(); renderLoanSelectors(); renderBooks(); renderStats(); toast('Tạo phiếu mượn','success');
+};
+
+function renderLoans(){
+  const html = (state.loans||[]).slice().reverse().map(l=>{
+    const cp = state.copies.find(c=>c.id===l.copyId)||{}; const b = state.books.find(x=>x.id===cp.bookId)||{}; const r = state.readers.find(x=>x.id===l.readerId)||{};
+    const overdue = !l.returnDate && (new Date() > new Date(l.dueDate)) ? Math.floor((new Date()-new Date(l.dueDate))/86400000) : 0;
+    const estFine = l.fine || (overdue ? overdue * state.settings.finePerDay : 0);
+    return `<div class="row-item">
+      <div style="flex:1"><div style="font-weight:700">${escapeHtml(b.title||'(n/a)')}</div><div class="muted small">${escapeHtml(cp.barcode||'')}</div></div>
+      <div style="width:200px">${escapeHtml(r.name||'(n/a)')}</div>
+      <div style="width:110px">${l.loanDate}</div>
+      <div style="width:110px">${l.dueDate}</div>
+      <div style="width:120px">${l.returnDate?escapeHtml(l.returnDate):`<button class="btn" onclick="returnLoan(${l.id})">Trả</button>`}</div>
+      <div style="width:100px">${estFine.toLocaleString()}</div>
+      <div>${l.returnDate? '—' : `<button class="btn ghost" onclick="cancelLoan(${l.id})">Hủy</button>`}</div>
+    </div>`;
+  }).join('');
+  el('loans-list').innerHTML = html || `<div style="padding:12px" class="muted">Không có phiếu mượn</div>`;
+}
+
+function returnLoan(id){
+  const lo = state.loans.find(x=>x.id===id); if(!lo) return;
+  const overdue = !lo.returnDate && (new Date() > new Date(lo.dueDate)) ? Math.floor((new Date()-new Date(lo.dueDate))/86400000) : 0;
+  const estFine = overdue ? overdue * state.settings.finePerDay : 0;
+  openModalWithNodes((container)=>{
+    const h = document.createElement('h3'); h.textContent='Trả sách'; container.appendChild(h);
+    const p = document.createElement('div'); p.innerHTML = `<div>Quá hạn: <strong>${overdue}</strong> ngày</div>`;
+    const inFine = document.createElement('input'); inFine.value = estFine;
+    const btnRow = document.createElement('div'); btnRow.style.display='flex'; btnRow.style.gap='8px'; btnRow.style.justifyContent='flex-end';
+    const btnCancel = document.createElement('button'); btnCancel.className='btn ghost'; btnCancel.textContent='Hủy';
+    const btnOk = document.createElement('button'); btnOk.className='btn'; btnOk.textContent='Xác nhận';
+    btnRow.appendChild(btnCancel); btnRow.appendChild(btnOk);
+    container.appendChild(p); container.appendChild(inFine); container.appendChild(btnRow);
+    btnCancel.onclick = closeModal;
+    btnOk.onclick = ()=>{
+      lo.returnDate = formatDate(new Date()); lo.fine = Number(inFine.value) || 0;
+      const cp = state.copies.find(c=>c.id===lo.copyId); if(cp) cp.status='available';
+      saveState(); closeModal(); renderLoans(); renderBooks(); renderLoanSelectors(); renderStats(); toast('Trả sách thành công','success');
+    };
+  });
+}
+
+function cancelLoan(id){ if(!confirm('Hủy phiếu mượn?')) return; const lo = state.loans.find(x=>x.id===id); if(lo){ const cp = state.copies.find(c=>c.id===lo.copyId); if(cp) cp.status='available'; } state.loans = state.loans.filter(x=>x.id!==id); saveState(); renderLoans(); renderLoanSelectors(); renderBooks(); renderStats(); toast('Đã hủy phiếu','info'); }
+
+// ---------- Stats ----------
+let chart = null;
+function renderStats(){
+  el('stat-total-books').textContent = state.books.length;
+  el('stat-total-copies').textContent = state.copies.length;
+  el('stat-loaned').textContent = state.copies.filter(c=>c.status==='loaned').length;
+  el('stat-readers').textContent = state.readers.length;
+
+  const available = state.copies.filter(c=>c.status==='available').length;
+  const loaned = state.copies.filter(c=>c.status==='loaned').length;
+  const ctx = document.getElementById('chart-copies').getContext('2d');
+  if(chart) chart.destroy();
+  chart = new Chart(ctx, { type:'doughnut', data:{ labels:['Available','Loaned'], datasets:[{ data:[available,loaned] }] } });
+
+  const counts = {};
+  state.loans.forEach(l=> counts[l.readerId] = (counts[l.readerId]||0)+1);
+  const arr = Object.entries(counts).map(([rid,c])=>({ name:(state.readers.find(r=>r.id==rid)||{}).name||'(n/a)', count:c })).sort((a,b)=>b.count-a.count).slice(0,10);
+  el('top-borrowers').textContent = arr.map(x=>`${x.name}: ${x.count}`).join('\n') || '(không có)';
+}
+
+// ---------- helpers ----------
+function renderLoanSelectors(){ el('loan-reader').innerHTML = (state.readers||[]).map(r=>`<option value="${r.id}">${escapeHtml(r.name)}</option>`).join('') || '<option>(no readers)</option>'; el('loan-copy').innerHTML = (state.copies||[]).filter(c=>c.status==='available').map(c=>`<option value="${c.id}">${escapeHtml(c.barcode)} — ${escapeHtml((state.books.find(b=>b.id===c.bookId)||{}).title||'(n/a)')}</option>`).join('') || '<option>(no available)</option>'; }
+
+function renderAll(){ renderBooks(); renderReaders(); renderLoanSelectors(); renderLoans(); renderStats(); }
+
+// ---------- seed ----------
+function seedSample(){
+  state = {
+    meta:{nextBookId:5,nextCopyId:9,nextReaderId:4,nextLoanId:4},
+    books:[
+      {id:1,title:'Sapiens',author:'Yuval Noah Harari',isbn:'978-1',year:2011,category:'Khoa học',cover:''},
+      {id:2,title:'Dế Mèn',author:'Tô Hoài',isbn:'978-2',year:1941,category:'Văn học',cover:''},
+      {id:3,title:'Learning JS',author:'Some Author',isbn:'978-3',year:2020,category:'CNTT',cover:''},
+      {id:4,title:'Lịch sử VN',author:'NT',isbn:'978-4',year:2010,category:'Khoa học',cover:''}
+    ],
+    copies:[
+      {id:1,bookId:1,barcode:'BC1',status:'loaned'},
+      {id:2,bookId:1,barcode:'BC2',status:'available'},
+      {id:3,bookId:2,barcode:'BC3',status:'available'},
+      {id:4,bookId:3,barcode:'BC4',status:'available'},
+      {id:5,bookId:3,barcode:'BC5',status:'available'},
+      {id:6,bookId:4,barcode:'BC6',status:'available'},
+      {id:7,bookId:2,barcode:'BC7',status:'available'},
+      {id:8,bookId:4,barcode:'BC8',status:'available'}
+    ],
+    readers:[
+      {id:1,name:'Nguyen A',phone:'01234567'},
+      {id:2,name:'Tran B',phone:'09876543'},
+      {id:3,name:'Le C',phone:'091234567'}
+    ],
+    loans:[
+      {id:1,copyId:1,readerId:1,loanDate:formatDate(new Date(new Date().setDate(new Date().getDate()-10))),dueDate:formatDate(new Date(new Date().setDate(new Date().getDate()-3))),returnDate:null,fine:0},
+      {id:2,copyId:3,readerId:2,loanDate:formatDate(new Date()),dueDate:formatDate(new Date(new Date().setDate(new Date().getDate()+14))),returnDate:null,fine:0},
+      {id:3,copyId:4,readerId:3,loanDate:formatDate(new Date()),dueDate:formatDate(new Date(new Date().setDate(new Date().getDate()+14))),returnDate:null,fine:0}
+    ],
+    settings:{ finePerDay:10000 }
+  };
+  saveState(); renderAll(); toast('Sample data seeded','success');
+}
+
+// ---------- small utilities ----------
+function formatDate(d){ return new Date(d).toISOString().slice(0,10); }
+function debounce(fn, ms){ let t; return function(){ clearTimeout(t); t=setTimeout(()=>fn(), ms); }; }
+
+// expose some helpers for inline onclicks
+window.openEditBook = openEditBook;
+window.openAddCopy = openAddCopy;
+window.deleteBook = deleteBook;
+window.editReader = editReader;
+window.deleteReader = deleteReader;
+window.returnLoan = returnLoan;
+window.cancelLoan = cancelLoan;
+
+// ---------- init ----------
+init();
+function init(){
+  // ensure arrays
+  state.meta = state.meta || {nextBookId:1,nextCopyId:1,nextReaderId:1,nextLoanId:1};
+  state.books = state.books || []; state.copies = state.copies || []; state.readers = state.readers || []; state.loans = state.loans || [];
+  renderAll();
+  showView('books');
+  // search debounce
+  let timer; el('globalSearch').addEventListener('input', ()=>{ clearTimeout(timer); timer=setTimeout(()=>renderBooks(),250); });
+}
+
+</script>
+</body>
+</html>
